@@ -74,6 +74,23 @@ void Copter::motors_output(bool full_push)
     }
 #endif
 
+    static AP_Motors::SpoolState last_spool_mode = AP_Motors::SpoolState::SHUT_DOWN;
+
+    if (last_spool_mode != motors->get_spool_state()) {
+        last_spool_mode = motors->get_spool_state();
+        if (last_spool_mode == AP_Motors::SpoolState::SHUT_DOWN) {
+            gcs().send_text(MAV_SEVERITY_INFO,"Spool mode: SHUT_DOWN");  
+        } else if (last_spool_mode == AP_Motors::SpoolState::GROUND_IDLE) {
+            gcs().send_text(MAV_SEVERITY_INFO,"Spool mode: GROUND_IDLE");  
+        } else if (last_spool_mode == AP_Motors::SpoolState::SPOOLING_UP) {
+            gcs().send_text(MAV_SEVERITY_INFO,"Spool mode: SPOOL_UP");  
+        } else if (last_spool_mode == AP_Motors::SpoolState::THROTTLE_UNLIMITED) {
+            gcs().send_text(MAV_SEVERITY_INFO,"Spool mode: THROTTLE_UNLIMITED");  
+        } else if (last_spool_mode == AP_Motors::SpoolState::SPOOLING_DOWN) {
+            gcs().send_text(MAV_SEVERITY_INFO,"Spool mode: SPOOL_DOWN");  
+        }
+    }     
+
     // Update arming delay state
     if (ap.in_arming_delay && (!motors->armed() || millis()-arm_time_ms > ARMING_DELAY_SEC*1.0e3f || flightmode->mode_number() == Mode::Number::THROW)) {
         ap.in_arming_delay = false;
