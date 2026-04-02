@@ -225,7 +225,6 @@ SITL::SerialDevice *SITL_State_Common::create_serial_sim(const char *name, const
         sitl_model->set_volz(&_sitl->volz_sim);
         return &_sitl->volz_sim;
 #endif  // AP_SIM_VOLZ_ENABLED
-<<<<<<< HEAD
 #if AP_SIM_SIYI_ZT30_ENABLED
     } else if (streq(name, "siyi_zt30")) {
         const auto siyi = NEW_NOTHROW SITL::Siyi_ZT30();
@@ -252,8 +251,6 @@ SITL::SerialDevice *SITL_State_Common::create_serial_sim(const char *name, const
         sitl_model->add_gimbal_sim(*avt_cm62);
         return avt_cm62;
 #endif  // AP_SIM_AVT_CM62_ENABLED
-=======
->>>>>>> 2c8ea5ee73 (AP_RangeFinder: Refactor AP_RangeFinder library and add support for Benewake TFA1500)
     } else if (streq(name, "megasquirt")) {
         if (efi_ms != nullptr) {
             AP_HAL::panic("Only one megasquirt at a time");
