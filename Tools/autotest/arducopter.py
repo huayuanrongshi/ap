@@ -11549,19 +11549,25 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
         self.change_mode("STABILIZE")
         self.arm_vehicle()
 
-        # wait for baro to be fused with new calibration, then
-        # drain all buffered messages to get a truly fresh reading
-        self.delay_sim_time(10)
-        while self.mav.recv_match(type='GLOBAL_POSITION_INT', blocking=False) is not None:
-            pass
-        m = self.mav.recv_match(type='GLOBAL_POSITION_INT', blocking=True, timeout=5)
-        if m is None:
-            raise NotAchievedException("Did not receive GLOBAL_POSITION_INT")
-        post_arm_alt = m.relative_alt * 0.001
-        self.progress("Post-arm relative alt: %.2f m" % post_arm_alt)
-        if abs(post_arm_alt) > 2.0:
+        # Sample altitude for 2s post-arm to catch any short-lived
+        # transient from stale baro samples in the observation
+        # buffer being fused after recalibration.  A correct
+        # resetHeightDatum keeps reported altitude near zero; if the
+        # baro observation buffer and output observer buffers are
+        # not flushed, reported altitude swings by several hundred
+        # mm while the pre-calibration samples are consumed.
+        arm_tstart = self.get_sim_time()
+        peak_excursion = 0.0
+        while self.get_sim_time() - arm_tstart < 2.0:
+            m = self.mav.recv_match(type='GLOBAL_POSITION_INT', blocking=True, timeout=1)
+            if m is None:
+                continue
+            peak_excursion = max(peak_excursion, abs(m.relative_alt * 0.001))
+        self.progress("Peak altitude excursion over 2s post-arm: %.3f m" % peak_excursion)
+        if peak_excursion > 0.1:
             raise NotAchievedException(
-                "Altitude should be near zero after arming, got %.2f m" % post_arm_alt)
+                "Post-arm altitude transient exceeds 0.1 m: %.3f m "
+                "(stale baro buffer not flushed on reset)" % peak_excursion)
 
         self.disarm_vehicle(force=True)
 
@@ -11596,17 +11602,19 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
 
         self.change_mode("STABILIZE")
         self.arm_vehicle()
-        self.delay_sim_time(10)
-        while self.mav.recv_match(type='GLOBAL_POSITION_INT', blocking=False) is not None:
-            pass
-        m = self.mav.recv_match(type='GLOBAL_POSITION_INT', blocking=True, timeout=5)
-        if m is None:
-            raise NotAchievedException("Did not receive GLOBAL_POSITION_INT")
-        post_arm_alt = m.relative_alt * 0.001
-        self.progress("Post-arm relative alt: %.2f m" % post_arm_alt)
-        if abs(post_arm_alt) > 2.0:
+
+        arm_tstart = self.get_sim_time()
+        peak_excursion = 0.0
+        while self.get_sim_time() - arm_tstart < 2.0:
+            m = self.mav.recv_match(type='GLOBAL_POSITION_INT', blocking=True, timeout=1)
+            if m is None:
+                continue
+            peak_excursion = max(peak_excursion, abs(m.relative_alt * 0.001))
+        self.progress("Peak altitude excursion over 2s post-arm: %.3f m" % peak_excursion)
+        if peak_excursion > 0.1:
             raise NotAchievedException(
-                "Altitude should be near zero after arming, got %.2f m" % post_arm_alt)
+                "Post-arm altitude transient exceeds 0.1 m: %.3f m "
+                "(stale baro buffer not flushed on reset)" % peak_excursion)
 
         self.disarm_vehicle(force=True)
 
