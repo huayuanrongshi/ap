@@ -727,15 +727,20 @@ bool AP_Arming_Copter::arm(const AP_Arming::Method method, const bool do_arming_
         // we have reset height, so arming height is zero
         copter.arming_altitude_m = 0;
     } else if (!ahrs.home_is_locked()) {
+        // Reset EKF height datum to clear any baro temperature drift
+        // accumulated while disarmed.  Without this, drift persists
+        // as altitude error after arming (typically several metres
+        // on small copters kept sitting armed/disarmed on the ground).
+        ahrs.resetHeightDatum();
+        LOGGER_WRITE_EVENT(LogEvent::EKF_ALT_RESET);
+
         // Reset home position if it has already been set before (but not locked)
         if (!copter.set_home_to_current_location(false)) {
             // ignore failure
         }
 
-        // remember the height when we armed (ignore failures)
-        float pos_d_m = 0;
-        UNUSED_RESULT(AP::ahrs().get_relative_position_D_origin_float(pos_d_m));
-        copter.arming_altitude_m = -pos_d_m;
+        // we have reset height, so arming height is zero
+        copter.arming_altitude_m = 0;
     }
     copter.update_super_simple_bearing(false);
 
