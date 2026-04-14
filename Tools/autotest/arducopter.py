@@ -16750,6 +16750,7 @@ return update, 1000
             self.UTMGlobalPosition,
             self.UTMGlobalPositionWaypoint,
             self.HomeAltResetTest,
+            self.AmslAltPreservedOnRearmAtDifferentElevation,
         ])
         return ret
 
@@ -16915,6 +16916,81 @@ return update, 1000
         finally:
             # reset SITL home back to the default location so the framework's
             # post-test reboot_sitl() location check passes
+            self.customise_SITL_commandline([])
+
+    def AmslAltPreservedOnRearmAtDifferentElevation(self):
+        '''re-arm at different elevation without corrupting AMSL altitude'''
+        # From PR review (rmackay9): pilot arms at base, home auto-set
+        # (not locked); vehicle flies to a higher/lower elevation and
+        # lands there; user creates an AMSL mission; rearm should not
+        # zero the EKF altitude-above-origin, otherwise AMSL-targeted
+        # mission waypoints are flown at the wrong altitude.
+        self.install_terrain_handlers_context()
+        try:
+            # KalaupapaCliffs is a ~500 m tall cliff; a flight off the
+            # top and a landing at sea level gives a large unambiguous
+            # elevation change for the rearm check.
+            self.customise_SITL_commandline(["--home", "KalaupapaCliffs"], wipe=True)
+            self.set_parameters({
+                "AUTO_OPTIONS": 3,
+                "WP_SPD": 10,
+                "WP_SPD_DN": 5,
+                "WP_SPD_UP": 5,
+                "TERRAIN_ENABLE": 1,
+                "SIM_TERRAIN": 1,
+            })
+            self.wait_ready_to_arm()
+
+            # Deliberately do NOT call MAV_CMD_DO_SET_HOME so home
+            # stays auto-set from first arm but unlocked.  That is
+            # the scenario the PR review flagged.
+
+            cliff_alt_amsl_mm = self.assert_receive_message('GLOBAL_POSITION_INT').alt
+            self.progress("Cliff-top AMSL: %.1f m" % (cliff_alt_amsl_mm * 0.001))
+
+            # Phase 1: fly off the cliff edge and land at sea level
+            self.start_flying_simple_relhome_mission([
+                (mavutil.mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 40),
+                (mavutil.mavlink.MAV_CMD_NAV_WAYPOINT, 200, 0, 40),
+                (mavutil.mavlink.MAV_CMD_NAV_LAND, 0, 0, 0),
+            ])
+            self.wait_disarmed(timeout=600)
+
+            # Capture AMSL altitude reported while disarmed at sea
+            # level.  EKF altitude tracking should already reflect
+            # the elevation drop from the cliff top.
+            pre_rearm_amsl_mm = self.assert_receive_message('GLOBAL_POSITION_INT').alt
+            self.progress("Pre-rearm AMSL: %.1f m" % (pre_rearm_amsl_mm * 0.001))
+            drop_m = (cliff_alt_amsl_mm - pre_rearm_amsl_mm) * 0.001
+            if drop_m < 50.0:
+                raise NotAchievedException(
+                    "Expected >50 m altitude drop cliff-top -> landing, got %.1f m" %
+                    drop_m)
+
+            # Rearm at sea level.  Home is still auto-set at cliff
+            # top and NOT locked, so this goes through the
+            # !home_is_locked() branch of the arming code.  Without
+            # the elevation-change guard the EKF datum gets reset,
+            # zeroing position.z while origin.alt is unchanged, and
+            # the reported AMSL altitude jumps up by the full cliff
+            # height (O(500 m)) -- wrecking AMSL mission targeting.
+            self.arm_vehicle()
+            self.delay_sim_time(2)
+            post_rearm_amsl_mm = self.assert_receive_message('GLOBAL_POSITION_INT').alt
+            self.progress("Post-rearm AMSL: %.1f m" % (post_rearm_amsl_mm * 0.001))
+
+            self.disarm_vehicle(force=True)
+
+            delta_m = abs(post_rearm_amsl_mm - pre_rearm_amsl_mm) * 0.001
+            if delta_m > 10.0:
+                raise NotAchievedException(
+                    "AMSL altitude changed by %.1f m between disarm and rearm "
+                    "(pre=%.1f m, post=%.1f m); EKF datum reset corrupted "
+                    "altitude tracking" %
+                    (delta_m,
+                     pre_rearm_amsl_mm * 0.001,
+                     post_rearm_amsl_mm * 0.001))
+        finally:
             self.customise_SITL_commandline([])
 
     def testcan(self):
