@@ -715,6 +715,8 @@ private:
     void twentyfive_hz_logging();
     void three_hz_loop();
     void one_hz_loop();
+    void update_height_datum_while_disarmed();
+    uint32_t last_height_datum_update_ms;
     void init_simple_bearing();
     void update_simple_mode(void);
     void update_super_simple_bearing(bool force_update);

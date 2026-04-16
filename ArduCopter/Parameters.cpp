@@ -1097,6 +1097,15 @@ const AP_Param::GroupInfo ParametersG2::var_info2[] = {
     AP_GROUPINFO("FSTRATE_DIV", 10, ParametersG2, att_decimation, 1),
 #endif
 
+    // @Param: HGT_RESET_ALT
+    // @DisplayName: Height Datum Reset Altitude Threshold
+    // @Description: How far the altitude above the EKF origin can change before the EKF height datum stops being reset periodically while disarmed. A value of 0 will always reset; a value of -1 will never reset. When the altitude above origin exceeds this value the reset is skipped, preserving altitude accuracy after the vehicle has been moved to a different elevation.
+    // @Values: -1:Never reset,0:Always reset
+    // @Range: -1 127
+    // @Units: m
+    // @User: Advanced
+    AP_GROUPINFO("HGT_RESET_ALT", 59, ParametersG2, hgt_reset_threshold, 10),
+
 #if AP_RC_TRANSMITTER_TUNING_ENABLED
     // @Param: TUNE2_MIN
     // @DisplayName: Tuning minimum

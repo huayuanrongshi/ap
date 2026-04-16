@@ -727,15 +727,18 @@ bool AP_Arming_Copter::arm(const AP_Arming::Method method, const bool do_arming_
         // we have reset height, so arming height is zero
         copter.arming_altitude_m = 0;
     } else if (!ahrs.home_is_locked()) {
+        // Baro drift accumulated while disarmed has already been
+        // cleared by the periodic Copter::update_height_datum_while_disarmed()
+        // (subject to HGT_RESET_ALT), so just record the current
+        // altitude-above-origin and update home.
+        float pos_d_m = 0;
+        UNUSED_RESULT(ahrs.get_relative_position_D_origin_float(pos_d_m));
+        copter.arming_altitude_m = -pos_d_m;
+
         // Reset home position if it has already been set before (but not locked)
         if (!copter.set_home_to_current_location(false)) {
             // ignore failure
         }
-
-        // remember the height when we armed (ignore failures)
-        float pos_d_m = 0;
-        UNUSED_RESULT(AP::ahrs().get_relative_position_D_origin_float(pos_d_m));
-        copter.arming_altitude_m = -pos_d_m;
     }
     copter.update_super_simple_bearing(false);
 
