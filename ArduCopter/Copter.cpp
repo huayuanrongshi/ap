@@ -832,6 +832,71 @@ void Copter::one_hz_loop()
         }
     }
 #endif
+
+    update_height_datum_while_disarmed();
+}
+
+// periodically clear any accumulated baro temperature drift while
+// the vehicle is disarmed.  Unlike Plane::update_home() this does
+// not track home position -- Copter sets home once and leaves it
+// alone -- and it does not require a GPS fix, since the original
+// problem this addresses is indoor / GPS-denied flight where baro
+// drift accumulates unchecked between disarm and arm.
+//
+// HGT_RESET_ALT controls the behaviour:
+//   -1: never reset
+//    0: always reset (subject to the altitude-above-origin safety
+//       guard, required because EKF_origin.alt is immutable once
+//       set; without the guard, resetting after the vehicle has
+//       moved to a different elevation would zero position.z and
+//       make reported AMSL altitude jump to origin.alt)
+//   >0: threshold in metres on |altitude-above-origin|.  Resets
+//       skipped above this threshold so real elevation changes
+//       are preserved.
+void Copter::update_height_datum_while_disarmed()
+{
+    const uint32_t now_ms = AP_HAL::millis();
+    if (motors->armed() || hal.util->was_watchdog_armed()) {
+        // push the timer forward while armed so the first reset after
+        // disarm is gated by the 5 s interval.  Without this the timer
+        // accumulates during flight and a reset fires immediately on
+        // disarm, while the vehicle may still be falling ballistically
+        // (e.g. force-disarm) -- zeroing position.z while airborne
+        // corrupts reported AMSL altitude.
+        last_height_datum_update_ms = now_ms;
+        return;
+    }
+    if (now_ms - last_height_datum_update_ms < 5000) {
+        return;
+    }
+    last_height_datum_update_ms = now_ms;
+
+    if (g2.hgt_reset_threshold == -1) {
+        return;
+    }
+
+    // Altitude-above-origin safety guard.  If we have a valid
+    // origin and the altitude-above-origin exceeds the threshold,
+    // skip the reset -- treat the altitude offset as a real
+    // elevation change rather than drift.  With origin-immutability
+    // this check is necessary to prevent corrupting AMSL tracking.
+    // If no origin is set (e.g. indoor before AHRS_ORIGIN is
+    // applied), get_relative_position_D_origin_float returns false
+    // and we fall through to reset -- correct behaviour because
+    // there is no origin state to corrupt.
+    float pos_d_m = 0;
+    const float threshold_m = (g2.hgt_reset_threshold > 0) ?
+        (float)g2.hgt_reset_threshold : 10.0f;
+    if (ahrs.get_relative_position_D_origin_float(pos_d_m) &&
+        fabsf(pos_d_m) > threshold_m) {
+        return;
+    }
+
+    barometer.update_calibration();
+    ahrs.resetHeightDatum();
+#if HAL_LOGGING_ENABLED
+    LOGGER_WRITE_EVENT(LogEvent::EKF_ALT_RESET);
+#endif
 }
 
 void Copter::init_simple_bearing()
