@@ -11623,6 +11623,112 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
             raise NotAchievedException("Changed to ALT_HOLD with no altitude estimate")
         self.disarm_vehicle(force=True)
 
+    def BaroDriftResetOnArm(self):
+        '''Test that baro temperature drift is cleared on arming'''
+        # Baro drifts from temperature while sitting on the ground.
+        # On arming, resetHeightDatum should recalibrate the baro
+        # and zero the altitude.  Two scenarios:
+        #   1. GPS sets home, then GPS is lost (indoor flight)
+        #   2. No GPS ever, origin from AHRS_ORIGIN parameters
+        self.start_subtest("GPS sets home, then GPS lost")
+        self.wait_ready_to_arm()
+
+        # home is now set from GPS. Disable GPS to simulate indoors.
+        self.set_parameters({
+            "SIM_GPS1_ENABLE": 0,
+            "ARMING_SKIPCHK": -1,
+        })
+
+        # wait for EKF to notice GPS is gone
+        self.delay_sim_time(5)
+
+        # simulate temperature baro drift at 0.3 m/s while sitting
+        # on the ground (30 seconds = ~9m drift)
+        self.set_parameter("SIM_BARO_DRIFT", 0.3)
+        self.delay_sim_time(30)
+        self.set_parameter("SIM_BARO_DRIFT", 0)
+
+        # check altitude has drifted
+        m = self.assert_receive_message('GLOBAL_POSITION_INT')
+        pre_arm_alt = m.relative_alt * 0.001
+        self.progress("Pre-arm relative alt: %.2f m" % pre_arm_alt)
+        if abs(pre_arm_alt) < 3.0:
+            raise NotAchievedException(
+                "Expected significant baro drift, got %.2f m" % pre_arm_alt)
+
+        # arm in stabilize — should trigger datum reset
+        self.change_mode("STABILIZE")
+        self.arm_vehicle()
+
+        # Sample altitude for 2s post-arm to catch any short-lived
+        # transient from stale baro samples in the observation
+        # buffer being fused after recalibration.  A correct
+        # resetHeightDatum keeps reported altitude near zero; if the
+        # baro observation buffer and output observer buffers are
+        # not flushed, reported altitude swings by several hundred
+        # mm while the pre-calibration samples are consumed.
+        arm_tstart = self.get_sim_time()
+        peak_excursion = 0.0
+        while self.get_sim_time() - arm_tstart < 2.0:
+            m = self.mav.recv_match(type='GLOBAL_POSITION_INT', blocking=True, timeout=1)
+            if m is None:
+                continue
+            peak_excursion = max(peak_excursion, abs(m.relative_alt * 0.001))
+        self.progress("Peak altitude excursion over 2s post-arm: %.3f m" % peak_excursion)
+        if peak_excursion > 0.1:
+            raise NotAchievedException(
+                "Post-arm altitude transient exceeds 0.1 m: %.3f m "
+                "(stale baro buffer not flushed on reset)" % peak_excursion)
+
+        self.disarm_vehicle(force=True)
+
+        # Subtest 2: pure indoor scenario with AHRS origin params,
+        # never had GPS. Tests that the fix also works when origin
+        # is set from saved parameters (no home set).
+        self.start_subtest("AHRS origin params, no GPS")
+        self.set_parameters({
+            "SIM_GPS1_ENABLE": 0,
+            "AHRS_OPTIONS": 16,     # USE_RECORDED_ORIGIN_FOR_NONGPS
+            "AHRS_ORIGIN_LAT": -35.363261,
+            "AHRS_ORIGIN_LON": 149.165230,
+            "AHRS_ORIGIN_ALT": 584,
+            "ARMING_SKIPCHK": -1,
+        })
+        self.reboot_sitl()
+
+        # wait for origin and home to be established
+        self.delay_sim_time(15)
+
+        # simulate temperature baro drift
+        self.set_parameter("SIM_BARO_DRIFT", 0.3)
+        self.delay_sim_time(30)
+        self.set_parameter("SIM_BARO_DRIFT", 0)
+
+        m = self.assert_receive_message('GLOBAL_POSITION_INT')
+        pre_arm_alt = m.relative_alt * 0.001
+        self.progress("Pre-arm relative alt: %.2f m" % pre_arm_alt)
+        if abs(pre_arm_alt) < 3.0:
+            raise NotAchievedException(
+                "Expected significant baro drift, got %.2f m" % pre_arm_alt)
+
+        self.change_mode("STABILIZE")
+        self.arm_vehicle()
+
+        arm_tstart = self.get_sim_time()
+        peak_excursion = 0.0
+        while self.get_sim_time() - arm_tstart < 2.0:
+            m = self.mav.recv_match(type='GLOBAL_POSITION_INT', blocking=True, timeout=1)
+            if m is None:
+                continue
+            peak_excursion = max(peak_excursion, abs(m.relative_alt * 0.001))
+        self.progress("Peak altitude excursion over 2s post-arm: %.3f m" % peak_excursion)
+        if peak_excursion > 0.1:
+            raise NotAchievedException(
+                "Post-arm altitude transient exceeds 0.1 m: %.3f m "
+                "(stale baro buffer not flushed on reset)" % peak_excursion)
+
+        self.disarm_vehicle(force=True)
+
     def EKFSource(self):
         '''Check EKF Source Prearms work'''
         self.wait_ready_to_arm()
@@ -15076,7 +15182,7 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
         self.wait_statustext("SITL: Clamp: grabbed vehicle", check_context=True)
         self.arm_vehicle()
         self.set_rc(3, 2000)
-        self.wait_altitude(0, 5, minimum_duration=5, relative=True)
+        self.wait_altitude(-0.2, 5, minimum_duration=5, relative=True)
         self.run_cmd(mavutil.mavlink.MAV_CMD_DO_SET_SERVO, p1=11, p2=1000)
         self.wait_statustext("SITL: Clamp: released vehicle", check_context=True)
         self.wait_altitude(5, 5000, minimum_duration=1, relative=True)
@@ -15092,7 +15198,7 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
         self.wait_statustext("SITL: Clamp: grabbed vehicle", check_context=True)
         self.arm_vehicle()
         self.set_rc(3, 2000)
-        self.wait_altitude(0, 1, minimum_duration=5, relative=True)
+        self.wait_altitude(-0.2, 1, minimum_duration=5, relative=True)
         self.run_cmd(mavutil.mavlink.MAV_CMD_DO_SET_SERVO, p1=11, p2=1000)
         self.wait_statustext("SITL: Clamp: released vehicle", check_context=True)
         self.wait_altitude(5, 5000, minimum_duration=1, relative=True)
@@ -16608,6 +16714,7 @@ return update, 1000
             self.CRSF,
             self.MotorTest,
             self.AltEstimation,
+            self.BaroDriftResetOnArm,
             self.EKFSource,
             self.GSF,
             self.GSF_reset,

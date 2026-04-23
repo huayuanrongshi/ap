@@ -372,28 +372,31 @@ bool NavEKF3_core::resetHeightDatum(void)
         // reset of the height datum
         return false;
     }
-    // record the old height estimate
-    ftype oldHgt = -stateStruct.position.z;
     // reset the barometer so that it reads zero at the current height
     dal.baro().update_calibration();
-    // reset the height state
+
+    // clear the baro data buffer
+    storedBaro.reset();
+
+    // reset the vertical position and velocity states
     stateStruct.position.z = 0.0f;
-    // adjust the height of the EKF origin so that the origin plus baro height before and after the reset is the same
-    if (validOrigin) {
-        if (!gpsGoodToAlign) {
-            // if we don't have GPS lock then we shouldn't be doing a
-            // resetHeightDatum, but if we do then the best option is
-            // to maintain the old error
-            EKF_origin.alt += (int32_t)(100.0f * oldHgt);
-        } else {
-            // if we have a good GPS lock then reset to the GPS
-            // altitude. This ensures the reported AMSL alt from
-            // getLLH() is equal to GPS altitude, while also ensuring
-            // that the relative alt is zero
-            EKF_origin.copy_alt_from(dal.gps().location());
-        }
-        ekfGpsRefHgt = (double)0.01 * (double)EKF_origin.alt;
+    stateStruct.velocity.z = 0.0f;
+    for (uint8_t i=0; i<imu_buffer_length; i++) {
+        storedOutput[i].position.z = stateStruct.position.z;
+        storedOutput[i].velocity.z = stateStruct.velocity.z;
     }
+    outputDataNew.position.z = outputDataDelayed.position.z = stateStruct.position.z;
+    outputDataNew.velocity.z = outputDataDelayed.velocity.z = stateStruct.velocity.z;
+    vertCompFiltState.vel = outputDataNew.velocity.z;
+
+    // Do not adjust EKF_origin altitude here.  The origin is the
+    // NED reference frame anchor and must be immutable once set, or
+    // positions reported relative to origin become inconsistent
+    // across the reset.  The baro has been recalibrated to read zero
+    // at the current height, and position.z has been zeroed -- both
+    // are consistent with the unchanged origin.  Callers that need
+    // to preserve absolute altitude across a large elevation change
+    // (e.g. re-arming far from home) should skip the datum reset.
 
     // set the terrain state to zero (on ground). The adjustment for
     // frame height will get added in the later constraints
