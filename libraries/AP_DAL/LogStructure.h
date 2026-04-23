@@ -87,7 +87,7 @@ struct log_RFRN {
     uint8_t vehicle_class;
     uint8_t ekf_type;
     uint8_t armed:1;
-    uint8_t unused:1;  // was get_compass_is_null
+    uint8_t hover_z_bias_enabled:1;
     uint8_t fly_forward:1;
     uint8_t ahrs_airspeed_sensor_enabled:1;
     uint8_t opticalflow_enabled:1;
@@ -126,12 +126,14 @@ struct log_RISH {
 // @Field: DVDT: delta-velocity-delta-time
 // @Field: DADT: delta-angle-delta-time
 // @Field: Flags: use-accel, use-gyro, delta-vel-valid, delta-accel-valid
+// @Field: VRFBZ: vibration rectification Z-bias correction
 // @Field: I: IMU instance
 struct log_RISI {
     Vector3f delta_velocity;
     Vector3f delta_angle;
     float delta_velocity_dt;
     float delta_angle_dt;
+    float accel_vrf_bias_z;
     uint8_t use_accel:1;
     uint8_t use_gyro:1;
     uint8_t get_delta_velocity_ret:1;
