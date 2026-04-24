@@ -1972,13 +1972,25 @@ AP_AHRS::EKFType AP_AHRS::_active_EKF_type(void) const
         if (!_ekf3_started) {
             return fallback_active_EKF_type();
         }
+        bool ekf3_healthy = false;
         if (always_use_EKF()) {
             uint16_t ekf3_faults;
             EKF3.getFilterFaults(ekf3_faults);
-            if (ekf3_faults == 0) {
-                ret = EKFType::THREE;
-            }
-        } else if (EKF3.healthy()) {
+            ekf3_healthy = (ekf3_faults == 0);
+        } else {
+            ekf3_healthy = EKF3.healthy();
+        }
+
+        if (ekf3_healthy) {
+            ret = EKFType::THREE;
+            _ekf3_last_healthy_ms = AP_HAL::millis();
+        } else if (_vehicle_class == VehicleClass::FIXED_WING &&
+                   fly_forward &&
+                   option_set(Options::DISABLE_DCM_FALLBACK_FW) &&
+                   hal.util->get_soft_armed() &&
+                   _ekf3_last_healthy_ms != 0 &&
+                   (AP_HAL::millis() - _ekf3_last_healthy_ms) < EKF3_DCM_FALLBACK_GRACE_MS) {
+            // Keep EKF3 active through brief unhealthy transients.
             ret = EKFType::THREE;
         }
         break;

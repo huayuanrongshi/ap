@@ -852,6 +852,7 @@ void NavEKF3_core::readAirSpdData()
         if (airspeed &&
             (airspeed->last_update_ms(selected_airspeed) - timeTasReceived_ms) > frontend->sensorIntervalMin_ms) {
             tasDataNew.allowFusion = airspeed->healthy(selected_airspeed) && airspeed->use(selected_airspeed);
+            tasDataNew.source = tasDataNew.allowFusion ? tas_elements::Source::SENSOR : tas_elements::Source::NONE;
             if (tasDataNew.allowFusion) {
                 tasDataNew.tas = airspeed->get_airspeed(selected_airspeed) * EAS2TAS;
                 timeTasReceived_ms = airspeed->last_update_ms(selected_airspeed);
@@ -865,10 +866,14 @@ void NavEKF3_core::readAirSpdData()
         }
         // Check the buffer for measurements that have been overtaken by the fusion time horizon and need to be fused
         tasDataToFuse = storedTAS.recall(tasDataDelayed,imuDataDelayed.time_ms);
+        if (!tasDataToFuse) {
+            tasDataDelayed.source = tas_elements::Source::NONE;
+        }
     } else {
         if (is_positive(defaultAirSpeed)) {
             // this is the preferred method with the autopilot providing a model based airspeed estimate
             if (imuDataDelayed.time_ms - prevTasStep_ms > 200 ) {
+                tasDataDelayed.source = tas_elements::Source::DEFAULT;
                 tasDataDelayed.tas = defaultAirSpeed * EAS2TAS;
                 tasDataDelayed.tasVariance = MAX(defaultAirSpeedVariance, sq(MAX(frontend->_easNoise, 0.5f)));
                 tasDataToFuse = true;
@@ -877,11 +882,13 @@ void NavEKF3_core::readAirSpdData()
             } else {
                 tasDataToFuse = false;
                 tasDataDelayed.allowFusion = false;
+                tasDataDelayed.source = tas_elements::Source::NONE;
             }
         } else if (lastAspdEstIsValid && !windStateIsObservable) {
             // this uses the last airspeed estimated before dead reckoning started and
             // wind states became unobservable
             if (lastAspdEstIsValid && imuDataDelayed.time_ms - prevTasStep_ms > 200) {
+                tasDataDelayed.source = tas_elements::Source::LAST_ESTIMATE;
                 tasDataDelayed.tas = lastAirspeedEstimate;
                 // this airspeed estimate has a lot of uncertainty
                 tasDataDelayed.tasVariance = sq(MAX(MAX(frontend->_easNoise, 0.5f), 0.5f * lastAirspeedEstimate));
@@ -891,7 +898,10 @@ void NavEKF3_core::readAirSpdData()
             } else {
                 tasDataToFuse = false;
                 tasDataDelayed.allowFusion = false;
+                tasDataDelayed.source = tas_elements::Source::NONE;
             }
+        } else {
+            tasDataDelayed.source = tas_elements::Source::NONE;
         }
     }
 }

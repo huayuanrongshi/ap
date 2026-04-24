@@ -1100,7 +1100,14 @@ void NavEKF3_core::CovariancePrediction(Vector3F *rotVarVecPtr)
         const bool newTreatWindStatesAsTruth = isDragFusionDeadReckoning || !windStateIsObservable;
         if (newTreatWindStatesAsTruth) {
             treatWindStatesAsTruth = true;
-            P[23][23] = P[22][22] = 0.0f;
+            // Zero full rows and columns for wind states to maintain P positive semi-definite.
+            // Zeroing only the diagonal (the previous code) leaves off-diagonal cross-terms
+            // nonzero, making P non-positive-definite and guaranteeing bad conditioning on
+            // the very next air-data fusion step, which then triggers fault handlers.
+            for (uint8_t i = 0; i < 24; i++) {
+                P[22][i] = P[i][22] = 0.0f;
+                P[23][i] = P[i][23] = 0.0f;
+            }
         } else {
             if (treatWindStatesAsTruth) {
                 treatWindStatesAsTruth = false;
@@ -1967,7 +1974,11 @@ void NavEKF3_core::ConstrainVariances()
 
     if (!inhibitWindStates) {
         if (treatWindStatesAsTruth) {
-            P[23][23] = P[22][22] = 0.0f;
+            // Zero full rows and columns for wind states to maintain P positive semi-definite.
+            for (uint8_t i = 0; i < 24; i++) {
+                P[22][i] = P[i][22] = 0.0f;
+                P[23][i] = P[i][23] = 0.0f;
+            }
         } else {
             for (uint8_t i=22; i<=23; i++) P[i][i] = constrain_ftype(P[i][i],0.0f,WIND_VEL_VARIANCE_MAX);
         }
