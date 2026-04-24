@@ -614,9 +614,16 @@ private:
     };
 
     struct tas_elements : EKF_obs_element_t {
+        enum class Source : uint8_t {
+            NONE = 0,
+            SENSOR,
+            DEFAULT,
+            LAST_ESTIMATE,
+        };
         ftype       tas;            // true airspeed measurement (m/sec)
         ftype       tasVariance;    // variance of true airspeed measurement (m/sec)^2
         bool        allowFusion;    // true if measurement can be allowed to modify EKF states.
+        Source      source;         // source of the airspeed sample
     };
 
     struct of_elements : EKF_obs_element_t {

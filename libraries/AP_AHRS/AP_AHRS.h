@@ -1026,6 +1026,10 @@ private:
         return (_options & uint16_t(option)) != 0;
     }
 
+    // Hold EKF3 briefly through transient fault spikes before forcing DCM.
+    static constexpr uint16_t EKF3_DCM_FALLBACK_GRACE_MS = 300;
+    mutable uint32_t _ekf3_last_healthy_ms = 0;
+
     // true when we have completed the common origin setup
     bool done_common_origin;
 };

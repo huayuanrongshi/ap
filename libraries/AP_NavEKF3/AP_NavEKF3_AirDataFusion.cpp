@@ -19,6 +19,8 @@
 */
 void NavEKF3_core::FuseAirspeed()
 {
+    const bool synthetic_tas = tasDataDelayed.source != tas_elements::Source::SENSOR;
+
     // declarations
     ftype SH_TAS[3];
     ftype SK_TAS[2];
@@ -56,8 +58,18 @@ void NavEKF3_core::FuseAirspeed()
         } else {
             // the calculation is badly conditioned, so we cannot perform fusion on this step
             // we reset the covariance matrix and try again next measurement
-            CovarianceInit();
-            faultStatus.bad_airspeed = true;
+            if (synthetic_tas) {
+                // synthetic airspeed can be numerically fragile during dead-reckoning transitions
+                // and should not be treated as a hard EKF fault.
+                faultStatus.bad_airspeed = false;
+            } else {
+                // real sensor: skip this fusion step without calling CovarianceInit().
+                // CovarianceInit() resets gyro-bias covariance (P[10:12]) to initial large
+                // values. With no GPS, gyro bias becomes unobservable and the reset causes
+                // slow attitude drift (rolling horizon). The conditioning issue is transient
+                // and self-corrects via process noise injection in the next prediction step.
+                faultStatus.bad_airspeed = true;
+            }
             return;
         }
         SK_TAS[1] = SH_TAS[1];
@@ -273,6 +285,8 @@ void NavEKF3_core::SelectBetaDragFusion()
 */
 void NavEKF3_core::FuseSideslip()
 {
+    const bool synthetic_tas = !useAirspeed();
+
     // declarations
     const ftype R_BETA = 0.03f; // assume a sideslip angle RMS of ~10 deg
     Vector13 SH_BETA;
@@ -305,7 +319,7 @@ void NavEKF3_core::FuseSideslip()
         // Calculate observation jacobians
         SH_BETA[0] = (vn - vwn)*(sq(q0) + sq(q1) - sq(q2) - sq(q3)) - vd*(2*q0*q2 - 2*q1*q3) + (ve - vwe)*(2*q0*q3 + 2*q1*q2);
         if (fabsF(SH_BETA[0]) <= 1e-9f) {
-            faultStatus.bad_sideslip = true;
+            faultStatus.bad_sideslip = !synthetic_tas;
             return;
         } else {
             faultStatus.bad_sideslip = false;
@@ -344,8 +358,17 @@ void NavEKF3_core::FuseSideslip()
         } else {
             // the calculation is badly conditioned, so we cannot perform fusion on this step
             // we reset the covariance matrix and try again next measurement
-            CovarianceInit();
-            faultStatus.bad_sideslip = true;
+            if (synthetic_tas) {
+                // synthetic airspeed can make this update ill-conditioned for a cycle.
+                faultStatus.bad_sideslip = false;
+            } else {
+                // real sensor: skip this fusion step without calling CovarianceInit().
+                // CovarianceInit() resets gyro-bias covariance (P[10:12]) to initial large
+                // values. With no GPS, gyro bias becomes unobservable and the reset causes
+                // slow attitude drift (rolling horizon). The conditioning issue is transient
+                // and self-corrects via process noise injection in the next prediction step.
+                faultStatus.bad_sideslip = true;
+            }
             return;
         }
         SK_BETA[1] = SH_BETA[5]*(SH_BETA[12] - 2*q1*q2) + SH_BETA[1]*SH_BETA[4]*SH_BETA[7];
